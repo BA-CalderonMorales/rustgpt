@@ -24,9 +24,12 @@ fn try_parse() -> Result<Invocation, String> {
     let mut tiny = false;
     let mut trace = false;
     let mut temperature = DEFAULT_TEMPERATURE;
+    let mut temperature_given = false;
     let mut fluency: Option<usize> = None;
     let mut presence = DEFAULT_PRESENCE;
+    let mut presence_given = false;
     let mut repetition = DEFAULT_REPETITION;
+    let mut repetition_given = false;
     let mut top_p = DEFAULT_TOP_P;
     let mut top_p_given = false;
     let mut eos = false;
@@ -95,6 +98,7 @@ fn try_parse() -> Result<Invocation, String> {
                 temperature = value
                     .parse()
                     .map_err(|_| format!("invalid temperature: {value}"))?;
+                temperature_given = true;
             }
             "--fluency" => {
                 let value = args
@@ -115,6 +119,7 @@ fn try_parse() -> Result<Invocation, String> {
                 presence = value
                     .parse()
                     .map_err(|_| format!("invalid presence: {value}"))?;
+                presence_given = true;
             }
             "--repetition" => {
                 let value = args
@@ -124,6 +129,7 @@ fn try_parse() -> Result<Invocation, String> {
                 repetition = value
                     .parse()
                     .map_err(|_| format!("invalid repetition: {value}"))?;
+                repetition_given = true;
             }
             "--top-p" => {
                 let value = args
@@ -212,7 +218,7 @@ fn try_parse() -> Result<Invocation, String> {
     }
 
     // The temperature knob belongs to every decode surface.
-    if temperature != DEFAULT_TEMPERATURE && !is_decode_surface(tiny, &mode) {
+    if temperature_given && !is_decode_surface(tiny, &mode) {
         return Err("--temperature requires --tiny --eval, --ask, or interactive chat".to_string());
     }
     if temperature <= 0.0 {
@@ -228,9 +234,7 @@ fn try_parse() -> Result<Invocation, String> {
     }
 
     // The penalty and top-p knobs belong to every decode surface.
-    if (presence != DEFAULT_PRESENCE || repetition != DEFAULT_REPETITION)
-        && !is_decode_surface(tiny, &mode)
-    {
+    if (presence_given || repetition_given) && !is_decode_surface(tiny, &mode) {
         return Err(
             "--presence and --repetition require --tiny --eval, --ask, or interactive chat"
                 .to_string(),

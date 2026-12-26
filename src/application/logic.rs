@@ -1,5 +1,5 @@
 use llm::{
-    DecodeKnobs, DecodeStep, EMBEDDING_DIM, HIDDEN_DIM, LLM, MAX_SEQ_LEN, Vocab,
+    DecodeKnobs, DecodeStep, EMBEDDING_DIM, HIDDEN_DIM, LLM, Vocab,
     dataset_loader::{Dataset, DatasetType},
     embeddings::Embeddings,
     output_projection::OutputProjection,
@@ -435,7 +435,10 @@ fn trace_startup(dataset: &Dataset, llm: &LLM, model_path: Option<&str>, trace: 
     trace.event("cli", &format!("mode=interactive seed={}", llm::seed()));
     trace.event(
         "configuration",
-        &format!("max_seq_len={MAX_SEQ_LEN} embedding_dim={EMBEDDING_DIM} hidden_dim={HIDDEN_DIM}"),
+        &format!(
+            "max_seq_len={} embedding_dim={} hidden_dim={}",
+            llm.config.max_seq_len, llm.config.embedding_dim, llm.config.hidden_dim
+        ),
     );
     trace.event(
         "dataset",
@@ -508,7 +511,7 @@ fn run_training_and_interactive(
     println!("  network      {}", llm.network_description());
     println!(
         "  dimensions   embedding {} | hidden {} | sequence {}",
-        EMBEDDING_DIM, HIDDEN_DIM, MAX_SEQ_LEN
+        llm.config.embedding_dim, llm.config.hidden_dim, llm.config.max_seq_len
     );
     println!(
         "  parameters   {}",

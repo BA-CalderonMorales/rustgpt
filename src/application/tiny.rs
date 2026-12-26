@@ -39,10 +39,16 @@ pub(crate) fn tiny_eval(
         raw_total += llm.raw_token_count(story);
     }
 
-    // Nearest-rank CE percentiles.
+    // Nearest-rank CE percentiles (guarded against empty heldout or NaN).
     let mut sorted = per_item_ce.clone();
-    sorted.sort_by(|a, b| a.partial_cmp(b).unwrap());
-    let percentile = |q: usize| sorted[(sorted.len() * q / 100).min(sorted.len() - 1)];
+    sorted.sort_by(f32::total_cmp);
+    let percentile = |q: usize| {
+        if sorted.is_empty() {
+            0.0
+        } else {
+            sorted[(sorted.len() * q / 100).min(sorted.len() - 1)]
+        }
+    };
 
     // The generation-collapse gate over a fixed-length sample decoded at
     // the run's config.

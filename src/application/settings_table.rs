@@ -56,13 +56,13 @@ pub(crate) fn print_pretraining(vocab_words: usize, seed: u64, epochs: usize, lr
         "learning_rate",
         lr,
         "size of each correction step",
-        "--lr-decay <final_lr>",
+        "--lr-decay <final_lr> (end rate)",
     );
     row("seed", seed, "pins every random draw", "--seed <n>");
 
     // Where the levers live on a self-run: one command to copy.
     note_stdout(
-        "Your own run sets these levers: llm --tiny --train <corpus.jsonl> --epochs 6 --eos --lr-decay 1e-4",
+        "Your own run sets these levers: llm --tiny --train <corpus.jsonl> --epochs 6 --eos --lr-decay 5e-5",
     );
 }
 
