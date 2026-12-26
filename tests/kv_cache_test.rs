@@ -74,12 +74,15 @@ fn build_tiny() -> LLM {
 #[test]
 fn cached_decode_is_byte_identical_to_recompute() {
     set_seed(42);
-    let mut model = build_tiny();
+    let mut model = build_micro();
     let prompts = [
         "the sun was warm",
-        "lily saw a small bird",
-        "the bird sang",
-        "once upon a time",
+        "the sun",
+        "warm sun",
+        "the",
+        "zqxj zqxk",
+        "User: zqxj zqxk",
+        "zqxj",
     ];
     for prompt in prompts {
         let recomputed = model.predict(prompt);
@@ -88,6 +91,16 @@ fn cached_decode_is_byte_identical_to_recompute() {
             cached, recomputed,
             "cached decode must be byte-identical for {prompt:?}"
         );
+    }
+}
+
+#[test]
+#[ignore = "14M tiny parity run; execute with --release -- --ignored"]
+fn cached_decode_is_byte_identical_on_tiny() {
+    set_seed(42);
+    let mut model = build_tiny();
+    for prompt in ["the sun was warm", "lily saw a small bird"] {
+        assert_eq!(model.predict_cached(prompt), model.predict(prompt));
     }
 }
 
@@ -113,6 +126,7 @@ fn temperature_scaled_greedy_is_argmax_invariant() {
 }
 
 #[test]
+#[ignore = "14M throughput benchmark; execute with --release -- --ignored --nocapture"]
 fn tiny_lane_throughput_ratio_is_reported() {
     // The claim is measured on the real trained artifact when it exists
     // (a random tiny model stops at </s> immediately, which measures only

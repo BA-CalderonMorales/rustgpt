@@ -20,6 +20,7 @@ fn stderr(output: &std::process::Output) -> String {
 fn help_flags_print_the_same_contract_without_loading_data() {
     let expected = concat!(
         "Usage: llm [--seed <n>] [--model <id-or-path>] [--epochs <n>] [--tiny] [--trace] [--temperature <t>] [--presence <c>] [--repetition <r>] [--top-p <p>] [--fluency <n>] [--eos] [--lr-decay <final_lr>] [--e2e <prompt> | --ask <prompt> | --eval | --train <file.jsonl> | --probe | --models | --demo]\n",
+        "       llm settings [list [--json] | set <flag> on|off | reset <flag>]\n",
         "\n",
         "The operating path: start at the top, move down. Each step prepares\n",
         "the next; every number a step prints carries its seed.\n",
@@ -31,6 +32,7 @@ fn help_flags_print_the_same_contract_without_loading_data() {
         "  5  llm --tiny --train <corpus.jsonl>    teach your own model (add --eos --lr-decay)\n",
         "  6  llm --tiny --eval --model <path>     score it against held-out data\n",
         "  7  llm --eval --seed 42                 the micro arena oracle: fresh, seeded\n",
+        "  8  llm settings                         inspect or toggle features and Labs flags\n",
         "\n",
         "Decode knobs (usable with --tiny --eval, --ask, and chat):\n",
         "  --temperature <t>   sampling heat (> 0; 1.0 keeps the greedy pin)\n",
@@ -50,14 +52,15 @@ fn help_flags_print_the_same_contract_without_loading_data() {
         "\n",
         "Examples:\n",
         "  llm --models\n",
-        "  llm --model stories-full --ask \"Once upon a time,\"\n",
         "  llm --model stories-full --ask \"Once upon a time,\" --temperature 0.7 --top-p 0.8 --presence 1.5 --repetition 1.1\n",
+        "  llm --model stories-full --ask \"Once upon a time,\"\n",
         "  llm --model watercycle-latest\n",
         "  llm --demo --seed 42\n",
         "  llm --tiny --train my-corpus.jsonl --epochs 6 --eos --lr-decay 5e-5 --model models/ts.bin\n",
         "  llm --tiny --eval --model models/ts.bin --fluency 20\n",
         "  llm --eval --seed 42\n",
         "  llm --probe --model stories-full --seed 42\n",
+        "  llm settings list\n",
     );
 
     for flag in ["--help", "-h"] {
@@ -922,4 +925,62 @@ fn chat_with_a_catalog_id_loads_it_and_never_creates_files() {
             let _ = std::fs::remove_file(&stray);
         }
     }
+}
+
+#[test]
+fn settings_cli_lists_toggles_resets_honors_env_pins_and_rejects_corrupt_json() {
+    let xdg = std::env::temp_dir().join(format!("rustgpt-settings-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&xdg);
+    let run_settings = |args: &[&str], extra_env: Option<(&str, &str)>| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_llm"));
+        cmd.args(args)
+            .env("XDG_CONFIG_HOME", &xdg)
+            .env_remove("RG_FLAG_RAW_PROMPT")
+            .env_remove("RG_FLAG_KV_CACHE");
+        if let Some((k, v)) = extra_env {
+            cmd.env(k, v);
+        }
+        cmd.output().expect("llm settings runs")
+    };
+
+    let list = run_settings(&["settings", "list"], None);
+    assert_eq!(list.status.code(), Some(0));
+    assert!(stdout(&list).contains("kv-cache"));
+    assert!(stdout(&list).contains("raw-prompt"));
+
+    let json = run_settings(&["settings", "list", "--json"], None);
+    assert_eq!(json.status.code(), Some(0));
+    let parsed: serde_json::Value = serde_json::from_str(stdout(&json).trim()).unwrap();
+    assert_eq!(parsed["status"], "ok");
+    assert_eq!(parsed["flags"].as_array().unwrap().len(), 2);
+
+    let set_on = run_settings(&["settings", "set", "raw-prompt", "on"], None);
+    assert_eq!(set_on.status.code(), Some(0));
+    assert!(stdout(&set_on).contains("set raw-prompt on"));
+
+    let list_on = run_settings(&["settings"], None);
+    assert!(stdout(&list_on).contains("[on ]  raw-prompt"));
+    assert!(stdout(&list_on).contains("(settings)"));
+
+    let pinned = run_settings(
+        &["settings", "set", "raw-prompt", "off"],
+        Some(("RG_FLAG_RAW_PROMPT", "1")),
+    );
+    assert_eq!(pinned.status.code(), Some(2));
+    assert!(stderr(&pinned).contains("RG_FLAG_RAW_PROMPT"));
+
+    let reset = run_settings(&["settings", "reset", "raw-prompt"], None);
+    assert_eq!(reset.status.code(), Some(0));
+    assert!(stdout(&reset).contains("reset raw-prompt"));
+
+    let bad_path = xdg.join("rustgpt/settings.json");
+    std::fs::write(&bad_path, "{broken json").unwrap();
+    let corrupt_list = run_settings(&["settings", "list"], None);
+    assert_eq!(corrupt_list.status.code(), Some(2));
+    assert!(stderr(&corrupt_list).contains("invalid"));
+    let corrupt = run_settings(&["settings", "set", "raw-prompt", "on"], None);
+    assert_eq!(corrupt.status.code(), Some(2));
+    assert!(stderr(&corrupt).contains("invalid"));
+
+    let _ = std::fs::remove_dir_all(&xdg);
 }

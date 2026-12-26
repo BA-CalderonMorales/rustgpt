@@ -1,4 +1,4 @@
-use ndarray::Array2;
+use ndarray::{Array2, Zip};
 
 use super::Adam;
 
@@ -15,17 +15,27 @@ impl Adam {
     }
 
     pub fn step(&mut self, params: &mut Array2<f32>, grads: &Array2<f32>, lr: f32) {
-        // First and second moments of the gradient, decayed.
+        // Advance timestep and precompute scalar bias-correction factors.
         self.timestep += 1;
-        self.m = &self.m * self.beta1 + &(grads * (1.0 - self.beta1));
-        self.v = &self.v * self.beta2 + &(grads.mapv(|x| x * x) * (1.0 - self.beta2));
+        let b1 = self.beta1;
+        let b2 = self.beta2;
+        let one_minus_b1 = 1.0 - b1;
+        let one_minus_b2 = 1.0 - b2;
+        let inv_bias1 = 1.0 / (1.0 - b1.powi(self.timestep as i32));
+        let inv_bias2 = 1.0 / (1.0 - b2.powi(self.timestep as i32));
+        let eps = self.epsilon;
 
-        // Bias-correct the moments at this timestep.
-        let m_hat = &self.m / (1.0 - self.beta1.powi(self.timestep as i32));
-        let v_hat = &self.v / (1.0 - self.beta2.powi(self.timestep as i32));
-
-        // Apply the normalized update.
-        let update = m_hat / (v_hat.mapv(|x| x.sqrt()) + self.epsilon);
-        *params -= &(update * lr);
+        // Update moments and parameters in place: zero temporary weight matrices.
+        Zip::from(params)
+            .and(&mut self.m)
+            .and(&mut self.v)
+            .and(grads)
+            .for_each(|p, m, v, &g| {
+                *m = *m * b1 + g * one_minus_b1;
+                *v = *v * b2 + (g * g) * one_minus_b2;
+                let m_hat = *m * inv_bias1;
+                let v_hat = *v * inv_bias2;
+                *p -= (m_hat / (v_hat.sqrt() + eps)) * lr;
+            });
     }
 }

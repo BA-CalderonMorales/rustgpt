@@ -7,6 +7,7 @@ pub(super) fn print() {
     println!(
         "Usage: llm [--seed <n>] [--model <id-or-path>] [--epochs <n>] [--tiny] [--trace] [--temperature <t>] [--presence <c>] [--repetition <r>] [--top-p <p>] [--fluency <n>] [--eos] [--lr-decay <final_lr>] [--e2e <prompt> | --ask <prompt> | --eval | --train <file.jsonl> | --probe | --models | --demo]"
     );
+    println!("       llm settings [list [--json] | set <flag> on|off | reset <flag>]");
     println!();
 
     // The operating path.
@@ -24,6 +25,7 @@ pub(super) fn print() {
     );
     println!("  6  llm --tiny --eval --model <path>     score it against held-out data");
     println!("  7  llm --eval --seed 42                 the micro arena oracle: fresh, seeded");
+    println!("  8  llm settings                         inspect or toggle features and Labs flags");
     println!();
 
     // Decode knobs: every sampling surface shares them.
@@ -51,10 +53,10 @@ pub(super) fn print() {
     // One working example per path step.
     println!("Examples:");
     println!("  llm --models");
-    println!("  llm --model stories-full --ask \"Once upon a time,\"");
     println!(
         "  llm --model stories-full --ask \"Once upon a time,\" --temperature 0.7 --top-p 0.8 --presence 1.5 --repetition 1.1"
     );
+    println!("  llm --model stories-full --ask \"Once upon a time,\"");
     println!("  llm --model watercycle-latest");
     println!("  llm --demo --seed 42");
     println!(
@@ -63,4 +65,5 @@ pub(super) fn print() {
     println!("  llm --tiny --eval --model models/ts.bin --fluency 20");
     println!("  llm --eval --seed 42");
     println!("  llm --probe --model stories-full --seed 42");
+    println!("  llm settings list");
 }

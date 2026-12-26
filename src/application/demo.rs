@@ -26,11 +26,17 @@ pub(crate) fn run_demo() {
     step_stdout(1, "Pulling the training dataset");
     if !std::path::Path::new(DEMO_SLICE).exists() {
         eprintln!(
-            "error: {DEMO_SLICE} not found; rebuild it with: python scripts/demo/make_demo_slice.py"
+            "error: {DEMO_SLICE} not found; rebuild it with: python3 scripts/demo/make_demo_slice.py"
         );
         std::process::exit(1);
     }
     let texts = llm::load_jsonl(DEMO_SLICE);
+    if texts.is_empty() {
+        eprintln!(
+            "error: {DEMO_SLICE} is empty; rebuild it with: python3 scripts/demo/make_demo_slice.py"
+        );
+        std::process::exit(1);
+    }
     done_stdout();
     note_stdout(&format!(
         "{DEMO_SLICE} holds {} stories; each line is one example the model reads.",

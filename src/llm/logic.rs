@@ -218,7 +218,7 @@ impl LLM {
         let mut tokenized = self.tokenize(text);
         let mut output_tokens: Vec<usize> = Vec::new();
         if tokenized.is_empty()
-            || self.is_entirely_unknown(&tokenized)
+            || (tokenized.len() == 1 && self.is_entirely_unknown(&tokenized))
             || tokenized.len() >= self.max_seq_len
         {
             return output_tokens;

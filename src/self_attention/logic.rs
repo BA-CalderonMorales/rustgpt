@@ -1,5 +1,3 @@
-use std::f32;
-
 use bincode::{
     config::standard,
     error::{DecodeError, EncodeError},
@@ -65,21 +63,21 @@ impl SelfAttention {
     }
 
     fn softmax(&self, scores: &Array2<f32>) -> Array2<f32> {
+        // Row-wise softmax in place: zero per-row temporary Vec allocations.
         let mut result = scores.clone();
-
-        // Apply softmax row-wise
         for mut row in result.rows_mut() {
-            let max_val = row.iter().max_by(|a, b| a.partial_cmp(b).unwrap()).unwrap();
-            // Calculate exp for each element
-            let exp_values: Vec<f32> = row.iter().map(|&x| (x - max_val).exp()).collect();
-            let sum_exp: f32 = exp_values.iter().sum();
-
-            // Normalize by sum
-            for (i, &exp_val) in exp_values.iter().enumerate() {
-                row[i] = exp_val / sum_exp;
+            let max_val = row.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+            let mut sum_exp = 0.0f32;
+            for x in row.iter_mut() {
+                let e = (*x - max_val).exp();
+                *x = e;
+                sum_exp += e;
+            }
+            let inv = 1.0 / sum_exp;
+            for x in row.iter_mut() {
+                *x *= inv;
             }
         }
-
         result
     }
 
@@ -120,10 +118,9 @@ impl Layer for SelfAttention {
     }
 
     fn forward(&mut self, input: &Array2<f32>) -> Array2<f32> {
-        // Cache the input, then take the recompute path unless decode
-        // caching is active.
-        self.cached_input = Some(input.clone());
+        // Cache input only outside KV-cached decode mode (inference never calls backward).
         if !self.step_mode {
+            self.cached_input = Some(input.clone());
             let qkv = self.compute_qkv(input);
             let attention = self.attention(&qkv.0, &qkv.1, &qkv.2);
             return attention + input;

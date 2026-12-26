@@ -16,6 +16,12 @@ csv = "1.3"
 [dev-dependencies]
 # Add any test-specific dependencies here if needed
 
+[profile.dev.package.ndarray]
+opt-level = 3
+
+[profile.dev.package.matrixmultiply]
+opt-level = 3
+
 [lib]
 name = "llm"
 path = "src/lib.rs"

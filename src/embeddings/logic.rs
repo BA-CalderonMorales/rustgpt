@@ -95,8 +95,10 @@ impl Layer for Embeddings {
     }
 
     fn forward(&mut self, input: &Array2<f32>) -> Array2<f32> {
-        // Cache the input; input shape is [1, sequence_length].
-        self.cached_input = Some(input.clone());
+        // Skip backward activation cache during KV-cached decode steps.
+        if !self.step_mode {
+            self.cached_input = Some(input.clone());
+        }
         let token_ids: Vec<usize> = input.iter().map(|&x| x as usize).collect();
 
         // Full-sequence path: position becomes the next decode step's

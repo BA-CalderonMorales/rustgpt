@@ -2,6 +2,12 @@ mod application;
 mod cli;
 
 fn main() {
+    // Instant settings route: no dataset load, leaves CLI contract flags intact.
+    let raw_args: Vec<String> = std::env::args().skip(1).collect();
+    if raw_args.first().map(String::as_str) == Some("settings") {
+        std::process::exit(application::run_settings_cli(&raw_args[1..]));
+    }
+
     // The CLI owns every argument: mode, seed, model path, epochs, and the
     // trace flag. Machine modes default to seed 42; a bare interactive run
     // draws a random seed (pass --seed 42 for a reproducible session).
@@ -25,15 +31,14 @@ fn main() {
         return;
     }
 
-    // Two disjoint views: the interactive lane trains then chats (or, with
-    // a loaded checkpoint, chats only); the headless lane serves exactly
-    // one JSON object.
-    let dataset = application::load_datasets();
-    let mut model = application::build_llm(&dataset, &invocation);
+    // Load the checkpoint first when requested; only load water-cycle datasets
+    // when fresh initialization, non-tiny --eval, or traced interactive startup
+    // actually needs them (no TOCTOU between existence check and load).
+    let (mut model, dataset, loaded_checkpoint) = application::build_llm(&invocation);
 
     match invocation.mode {
         cli::Mode::Interactive => {
-            application::run_interactive(&invocation, &dataset, &mut model);
+            application::run_interactive(&invocation, &dataset, &mut model, loaded_checkpoint);
         }
         _ => {
             application::run_headless(&invocation, &dataset, &mut model);

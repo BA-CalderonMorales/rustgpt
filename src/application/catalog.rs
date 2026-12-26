@@ -34,9 +34,15 @@ pub(crate) fn run_models() {
 /// The catalog's raw JSON array; a missing or broken catalog is a hard
 /// error, because the catalog is the record the CLI names things by.
 fn load_catalog() -> serde_json::Value {
-    let text = std::fs::read_to_string("models/catalog.json")
-        .expect("models/catalog.json must exist for --models");
-    serde_json::from_str(&text).expect("models/catalog.json must be valid JSON")
+    let text = std::fs::read_to_string("models/catalog.json").unwrap_or_else(|error| {
+        eprintln!("error: models/catalog.json could not be read: {error}");
+        eprintln!("Run from the repository root where models/catalog.json lives.");
+        std::process::exit(1);
+    });
+    serde_json::from_str(&text).unwrap_or_else(|error| {
+        eprintln!("error: models/catalog.json is not valid JSON: {error}");
+        std::process::exit(1);
+    })
 }
 
 /// Resolve a simple model name to its artifact path through the catalog:

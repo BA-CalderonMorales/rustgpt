@@ -30,6 +30,10 @@ pub(crate) fn tiny_eval(
     // Per-item teacher-forced CE and vocabulary coverage over the held-out
     // slice (never a training slice).
     let stories = tiny_heldout_stories();
+    if stories.is_empty() {
+        eprintln!("error: held-out evaluation corpus {TINY_HELDOUT} is empty");
+        std::process::exit(1);
+    }
     let mut per_item_ce = Vec::with_capacity(stories.len());
     let mut in_vocab = 0usize;
     let mut raw_total = 0usize;
@@ -39,9 +43,9 @@ pub(crate) fn tiny_eval(
         raw_total += llm.raw_token_count(story);
     }
 
-    // Nearest-rank CE percentiles.
+    // Nearest-rank CE percentiles (NaN-safe ordering via total_cmp).
     let mut sorted = per_item_ce.clone();
-    sorted.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    sorted.sort_by(f32::total_cmp);
     let percentile = |q: usize| sorted[(sorted.len() * q / 100).min(sorted.len() - 1)];
 
     // The generation-collapse gate over a fixed-length sample decoded at
