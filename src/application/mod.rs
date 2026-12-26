@@ -24,8 +24,7 @@ pub(crate) use demo_use::score_and_use;
 pub(crate) use flags_cli::run_settings_cli;
 pub(crate) use format::thousands;
 pub(crate) use logic::{
-    build_llm, build_tiny_llm, load_datasets, run_headless, run_interactive, save_checkpoint,
-    trace_turn,
+    build_llm, build_tiny_llm, run_headless, run_interactive, save_checkpoint, trace_turn,
 };
 pub(crate) use narrate::{done, done_stdout, note, note_stdout, step, step_stdout};
 pub(crate) use probe::run_probe;

@@ -39,6 +39,10 @@ impl FlagState {
         }
     }
 
+    pub(crate) fn saved(&self) -> &BTreeMap<String, bool> {
+        &self.saved
+    }
+
     pub(crate) fn enabled(&self, name: &str) -> bool {
         let Some(spec) = REGISTRY.iter().find(|s| s.name == name) else {
             return false;

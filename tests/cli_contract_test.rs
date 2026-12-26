@@ -975,6 +975,9 @@ fn settings_cli_lists_toggles_resets_honors_env_pins_and_rejects_corrupt_json() 
 
     let bad_path = xdg.join("rustgpt/settings.json");
     std::fs::write(&bad_path, "{broken json").unwrap();
+    let corrupt_list = run_settings(&["settings", "list"], None);
+    assert_eq!(corrupt_list.status.code(), Some(2));
+    assert!(stderr(&corrupt_list).contains("invalid"));
     let corrupt = run_settings(&["settings", "set", "raw-prompt", "on"], None);
     assert_eq!(corrupt.status.code(), Some(2));
     assert!(stderr(&corrupt).contains("invalid"));

@@ -31,7 +31,14 @@ pub(crate) fn load_heldout() -> Vec<(String, String)> {
     entries
 }
 
-pub(crate) fn build_llm(dataset: &Dataset, invocation: &Invocation) -> LLM {
+fn empty_dataset() -> Dataset {
+    Dataset {
+        pretraining_data: Vec::new(),
+        chat_training_data: Vec::new(),
+    }
+}
+
+pub(crate) fn build_llm(invocation: &Invocation) -> (LLM, Dataset, bool) {
     // Derive the load/train targets and whether the mode may build fresh.
     // The --model argument was already resolved once at the boundary
     // (main.rs): a catalog id arrived here as its artifact path, so every
@@ -47,21 +54,45 @@ pub(crate) fn build_llm(dataset: &Dataset, invocation: &Invocation) -> LLM {
         Mode::Train { .. } | Mode::Interactive | Mode::Eval
     );
 
-    // A checkpoint wins when it exists.
+    if model_path.is_none() {
+        if matches!(invocation.mode, Mode::Ask { .. }) {
+            eprintln!("error: --ask requires --model <checkpoint>");
+            std::process::exit(2);
+        }
+        if matches!(invocation.mode, Mode::Probe) {
+            eprintln!("error: --probe requires --model <checkpoint>");
+            std::process::exit(2);
+        }
+    }
+
+    // Attempt checkpoint load directly so dataset skipping is tied to an
+    // actual successful load rather than an earlier existence check.
     if let Some(path) = model_path {
-        if std::path::Path::new(path).exists() {
-            eprintln!("Loading checkpoint {path}");
-            return llm::load(path).unwrap_or_else(|error| {
+        match llm::load(path) {
+            Ok(model) => {
+                eprintln!("Loading checkpoint {path}");
+                let needs_datasets = (matches!(invocation.mode, Mode::Eval) && !invocation.tiny)
+                    || (matches!(invocation.mode, Mode::Interactive) && invocation.trace);
+                let dataset = if needs_datasets {
+                    load_datasets()
+                } else {
+                    empty_dataset()
+                };
+                return (model, dataset, true);
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                // A missing checkpoint is a first-run target only for modes that
+                // train (--train, interactive, --eval); --e2e must not silently
+                // fall back to a fresh model.
+                if train_path.is_none() && !can_initialize {
+                    eprintln!("error: checkpoint not found: {path}");
+                    std::process::exit(1);
+                }
+            }
+            Err(error) => {
                 eprintln!("error: failed to load checkpoint {path}: {error}");
                 std::process::exit(1);
-            });
-        }
-        // A missing checkpoint is a first-run target only for modes that
-        // train (--train, interactive, --eval); --e2e must not silently
-        // fall back to a fresh model.
-        if train_path.is_none() && !can_initialize {
-            eprintln!("error: checkpoint not found: {path}");
-            std::process::exit(1);
+            }
         }
     }
 
@@ -74,16 +105,17 @@ pub(crate) fn build_llm(dataset: &Dataset, invocation: &Invocation) -> LLM {
             std::process::exit(2);
         }
         let texts = llm::load_jsonl(path);
-        return build_tiny_llm(&texts);
+        return (build_tiny_llm(&texts), empty_dataset(), false);
     }
 
     // The tiny flag needs a checkpoint or a corpus; otherwise build the
-    // water-cycle micro model.
+    // water-cycle micro model with fresh datasets.
     if invocation.tiny {
         eprintln!("error: --tiny requires --model <checkpoint> or --train <file.jsonl>");
         std::process::exit(2);
     }
-    build_model(dataset)
+    let dataset = load_datasets();
+    (build_model(&dataset), dataset, false)
 }
 
 /// Build the tiny preset (real-corpus lane) vocabulary and model.
@@ -232,7 +264,12 @@ fn run_ask(prompt: String, llm: &mut LLM, invocation: &Invocation) {
     );
 }
 
-pub(crate) fn run_interactive(invocation: &Invocation, dataset: &Dataset, llm: &mut LLM) {
+pub(crate) fn run_interactive(
+    invocation: &Invocation,
+    dataset: &Dataset,
+    llm: &mut LLM,
+    loaded_checkpoint: bool,
+) {
     let trace = Trace::new(invocation.trace);
 
     // The chat's starting decode config comes from the invocation flags;
@@ -247,6 +284,7 @@ pub(crate) fn run_interactive(invocation: &Invocation, dataset: &Dataset, llm: &
         dataset,
         llm,
         invocation.model.as_deref(),
+        loaded_checkpoint,
         &trace,
         &mut knobs,
     );
@@ -431,7 +469,13 @@ pub(crate) fn save_checkpoint(llm: &mut LLM, model_path: Option<&str>) {
 
 /// Startup trace block: one event per domain that shaped the session, so
 /// the first glance at a trace says where the model came from.
-fn trace_startup(dataset: &Dataset, llm: &LLM, model_path: Option<&str>, trace: &Trace) {
+fn trace_startup(
+    dataset: &Dataset,
+    llm: &LLM,
+    model_path: Option<&str>,
+    loaded_checkpoint: bool,
+    trace: &Trace,
+) {
     trace.event("cli", &format!("mode=interactive seed={}", llm::seed()));
     trace.event(
         "configuration",
@@ -450,7 +494,7 @@ fn trace_startup(dataset: &Dataset, llm: &LLM, model_path: Option<&str>, trace: 
         ),
     );
     let checkpoint = match model_path {
-        Some(path) if std::path::Path::new(path).exists() => format!("loaded {path}"),
+        Some(path) if loaded_checkpoint => format!("loaded {path}"),
         Some(path) => format!("fresh init (first-run target {path})"),
         None => "fresh init".to_string(),
     };
@@ -500,11 +544,12 @@ fn run_training_and_interactive(
     dataset: &Dataset,
     llm: &mut LLM,
     model_path: Option<&str>,
+    loaded_checkpoint: bool,
     trace: &Trace,
     knobs: &mut DecodeKnobs,
 ) {
     // Startup trace: which domain shaped this session.
-    trace_startup(dataset, llm, model_path, trace);
+    trace_startup(dataset, llm, model_path, loaded_checkpoint, trace);
 
     // Model information.
     println!("\nModel");
@@ -524,7 +569,7 @@ fn run_training_and_interactive(
 
     // A loaded checkpoint is the use surface: chat directly against the
     // artifact, no training, no re-save (the artifact stays the artifact).
-    if let Some(path) = model_path.filter(|path| std::path::Path::new(path).exists()) {
+    if loaded_checkpoint && let Some(path) = model_path {
         println!("\nLoaded checkpoint (no training, no re-save)");
         println!("  artifact     {path}");
         chat::chat_loop(llm, trace, knobs);

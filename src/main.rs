@@ -31,34 +31,14 @@ fn main() {
         return;
     }
 
-    // Load water-cycle datasets only when needed: an existing checkpoint
-    // serving `--ask`, `--probe`, `--e2e`, or `--tiny --eval` skips disk I/O
-    // and works from any directory.
-    let checkpoint_ready = invocation
-        .model
-        .as_deref()
-        .is_some_and(|p| std::path::Path::new(p).exists());
-    let needs_datasets = match invocation.mode {
-        cli::Mode::Ask { .. } | cli::Mode::Probe => false,
-        cli::Mode::E2e { .. } => !checkpoint_ready,
-        cli::Mode::Eval => !invocation.tiny,
-        cli::Mode::Train { .. } => false,
-        cli::Mode::Interactive => !checkpoint_ready || invocation.trace,
-        cli::Mode::Models | cli::Mode::Demo => false,
-    };
-    let dataset = if needs_datasets {
-        application::load_datasets()
-    } else {
-        llm::Dataset {
-            pretraining_data: Vec::new(),
-            chat_training_data: Vec::new(),
-        }
-    };
-    let mut model = application::build_llm(&dataset, &invocation);
+    // Load the checkpoint first when requested; only load water-cycle datasets
+    // when fresh initialization, non-tiny --eval, or traced interactive startup
+    // actually needs them (no TOCTOU between existence check and load).
+    let (mut model, dataset, loaded_checkpoint) = application::build_llm(&invocation);
 
     match invocation.mode {
         cli::Mode::Interactive => {
-            application::run_interactive(&invocation, &dataset, &mut model);
+            application::run_interactive(&invocation, &dataset, &mut model, loaded_checkpoint);
         }
         _ => {
             application::run_headless(&invocation, &dataset, &mut model);

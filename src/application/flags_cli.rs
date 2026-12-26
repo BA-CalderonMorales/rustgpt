@@ -1,16 +1,17 @@
 //! CLI and interactive formatting/persistence for feature and Labs flags.
 
+use std::{collections::BTreeMap, io::Write, path::Path};
+
 use super::flags::{REGISTRY, env_var, load_map, parse_switch, resolve, settings_path};
 
-pub(crate) fn format_list() -> String {
-    let saved = load_map().unwrap_or_default();
+pub(crate) fn format_list_from(saved: &BTreeMap<String, bool>) -> String {
     let mut out = String::from("Features\n");
     for stage in ["stable", "labs"] {
         if stage == "labs" {
             out.push_str("\nLabs (experimental)\n");
         }
         for spec in REGISTRY.iter().filter(|s| s.stage == stage) {
-            let (on, src) = resolve(spec, &saved);
+            let (on, src) = resolve(spec, saved);
             let chip = if on { "on " } else { "off" };
             out.push_str(&format!(
                 "  [{chip}]  {:<12}  {}  ({src})\n",
@@ -21,8 +22,12 @@ pub(crate) fn format_list() -> String {
     out
 }
 
-pub(crate) fn format_json() -> String {
-    let saved = load_map().unwrap_or_default();
+pub(crate) fn format_list() -> Result<String, String> {
+    Ok(format_list_from(&load_map()?))
+}
+
+pub(crate) fn format_json() -> Result<String, String> {
+    let saved = load_map()?;
     let rows: Vec<serde_json::Value> = REGISTRY
         .iter()
         .map(|spec| {
@@ -38,7 +43,37 @@ pub(crate) fn format_json() -> String {
             })
         })
         .collect();
-    serde_json::json!({ "status": "ok", "flags": rows }).to_string()
+    Ok(serde_json::json!({ "status": "ok", "flags": rows }).to_string())
+}
+
+fn write_atomic(path: &Path, content: &[u8]) -> Result<(), String> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| "invalid settings path".to_string())?;
+    std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let tmp = parent.join(format!(".settings.{}.{stamp}.tmp", std::process::id()));
+    let write_res = (|| -> std::io::Result<()> {
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)?;
+        file.write_all(content)?;
+        file.sync_all()?;
+        Ok(())
+    })();
+    if let Err(err) = write_res {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(err.to_string());
+    }
+    if let Err(err) = std::fs::rename(&tmp, path) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(err.to_string());
+    }
+    Ok(())
 }
 
 pub(crate) fn apply_change(name: &str, value: Option<&str>) -> Result<String, String> {
@@ -76,20 +111,17 @@ pub(crate) fn apply_change(name: &str, value: Option<&str>) -> Result<String, St
             format!("set {name} {}", if on { "on" } else { "off" })
         }
     };
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
     let json = serde_json::to_string_pretty(&saved).map_err(|e| e.to_string())?;
-    std::fs::write(&path, format!("{json}\n")).map_err(|e| e.to_string())?;
+    write_atomic(&path, format!("{json}\n").as_bytes())?;
     Ok(format!("{receipt} ({})", path.display()))
 }
 
 pub(crate) fn run_settings_cli(args: &[String]) -> i32 {
     let result = match args {
-        [] => Ok(format_list()),
-        [cmd] if cmd == "list" => Ok(format_list()),
-        [cmd] if cmd == "--json" => Ok(format!("{}\n", format_json())),
-        [cmd, flag] if cmd == "list" && flag == "--json" => Ok(format!("{}\n", format_json())),
+        [] => format_list(),
+        [cmd] if cmd == "list" => format_list(),
+        [cmd] if cmd == "--json" => format_json().map(|s| format!("{s}\n")),
+        [cmd, flag] if cmd == "list" && flag == "--json" => format_json().map(|s| format!("{s}\n")),
         [cmd] if cmd == "-h" || cmd == "--help" => {
             Ok("Usage: llm settings [list [--json] | set <flag> on|off | reset <flag>]\n".into())
         }

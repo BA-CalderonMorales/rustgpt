@@ -75,7 +75,15 @@ fn build_tiny() -> LLM {
 fn cached_decode_is_byte_identical_to_recompute() {
     set_seed(42);
     let mut model = build_micro();
-    let prompts = ["the sun was warm", "the sun", "warm sun", "the"];
+    let prompts = [
+        "the sun was warm",
+        "the sun",
+        "warm sun",
+        "the",
+        "zqxj zqxk",
+        "User: zqxj zqxk",
+        "zqxj",
+    ];
     for prompt in prompts {
         let recomputed = model.predict(prompt);
         let cached = model.predict_cached(prompt);

@@ -105,26 +105,20 @@ fn handle_command(command: &str, knobs: &mut DecodeKnobs, flag_state: &mut FlagS
     match name.as_str() {
         "help" => print_help(),
         "config" => print_config(knobs),
-        "settings" => print!("{}", flags_cli::format_list()),
-        "set" => {
-            let state = parts.next();
-            match value {
-                Some(flag_name) => {
-                    let arg = match state {
-                        Some("reset") | None => None,
-                        other => other,
-                    };
-                    match flags_cli::apply_change(flag_name, arg) {
-                        Ok(msg) => {
-                            *flag_state = FlagState::load();
-                            println!("{msg}");
-                        }
-                        Err(msg) => println!("error: {msg}"),
+        "settings" => print!("{}", flags_cli::format_list_from(flag_state.saved())),
+        "set" => match (value, parts.next(), parts.next()) {
+            (Some(flag_name), Some(state), None) => {
+                let arg = if state == "reset" { None } else { Some(state) };
+                match flags_cli::apply_change(flag_name, arg) {
+                    Ok(msg) => {
+                        *flag_state = FlagState::load();
+                        println!("{msg}");
                     }
+                    Err(msg) => println!("error: {msg}"),
                 }
-                None => println!("error: /set needs <flag> on|off|reset"),
             }
-        }
+            _ => println!("error: /set needs <flag> on|off|reset"),
+        },
         "reset" => {
             knobs.reset();
             println!("Decode knobs reset to greedy.");
