@@ -5,6 +5,28 @@ produced: score, trajectory, and artifacts. The top section becomes the
 GitHub release body (see `.github/workflows/release.yml`), so the public
 record and the repo history are the same document.
 
+## [0.0.13] - 2026-12-26
+
+CLI-first settings and experimental flags, faster CPU/debug execution,
+and catalog readiness polish:
+
+- Added `llm settings` (`list`, `get`, `set`, `reset`, `--json`) and
+  in-chat `/settings` and `/set` commands backed by atomic JSON writes
+  (`~/.config/rustgpt/settings.json` or `RUSTGPT_CONFIG_DIR`) with clear
+  experimental flags (`fast-kv-cache` enabled by default, `verbose-train`).
+- Eliminated per-step heap allocations in Adam (`step_in_place`) and
+  `softmax`, plus enabled `opt-level = 3` for `ndarray` and
+  `matrixmultiply` under `[profile.dev]` so local debug runs stay snappy
+  without spinning fans.
+- Hardened checkpoint loading (direct load without existence-check
+  TOCTOU), aligned `decode_cached` single-token unknown handling with
+  `decode_tokens`, guarded empty held-out evaluation corpora, and
+  improved `--models` catalog readiness output.
+
+Gates: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
+and full Rust test suite (including CLI contract and KV-cache parity
+tests).
+
 ## [0.0.12] - 2026-08-22
 
 `--models` renders one record per audience: in a terminal, the human
